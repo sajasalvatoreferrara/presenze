@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presenze – UltraSafe (v9b)</title>
+<style>
+  :root{--bg:#e8f9f4;--card:#fff;--border:#e6e6eb;--text:#111;--muted:#666;--accent:#4f46e5;--green:#16a34a;--red:#dc2626}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:16px 20px}
+  .hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+  .btn{padding:10px 14px;border:1px solid var(--border);border-radius:12px;background:#fff;cursor:pointer}
+  .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .btn.green{background:var(--green);color:#fff;border-color:var(--green)}
+  .btn.red{background:var(--red);color:#fff;border-color:var(--red)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:16px;margin-bottom:12px}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .field{display:block;margin-bottom:10px}
+  .field input,.field select,.field textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;font-family:inherit}
+  .muted{color:var(--muted);font-size:12px}
+  .title{font-weight:600}
+  .pill{display:inline-block;background:#eef2ff;border:1px solid #c7d2fe;border-radius:999px;padding:4px 8px;font-size:12px}
+  .status{background:#e0f2fe;border:1px solid #bae6fd;color:#0c4a6e;border-radius:12px;padding:8px 10px;margin-bottom:10px}
+  a.link{color:#0b5ed7;text-decoration:underline;cursor:pointer}
+  .group{border:1px dashed var(--border);border-radius:12px;padding:8px;margin:8px 0}
+  .member{display:flex;justify-content:space-between;padding:6px 8px;border-bottom:1px solid #f1f5f9}
+  .member:last-child{border-bottom:none}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:#111;color:#fff;padding:10px 14px;border-radius:12px;opacity:0;transition:opacity .2s, transform .2s;z-index:9999}
+  .toast.show{opacity:0.95;transform:translateX(-50%) translateY(-4px)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1 style="margin:0;font-size:26px">Presenze – UltraSafe (v9b)</h1>
+    <div class="row">
+      <button class="btn" onclick="showHome()">Home</button>
+      <button class="btn" onclick="doReset()">Reset</button>
+    </div>
+  </div>
+
+  <div id="status" class="status">Controllo ambiente…</div>
+
+  <div id="view-home">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><h2 style="margin:0 0 6px 0">Sei un Musicista?</h2>
+          <div class="muted">Entra con <b>CODICE ENTE</b> + <b>Codice personale</b>, oppure iscriviti se l'ente esiste.</div>
+        </div>
+        <div class="row">
+          <button class="btn primary" onclick="enrollPrompt()">Iscriviti</button>
+          <button class="btn" onclick="musLoginPrompt()">Entra con codice</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><h2 style="margin:0 0 6px 0">Sei il Maestro?</h2>
+          <div class="muted">Accedi con <b>CODICE ENTE</b> + <b>PIN maestro</b>.</div>
+        </div>
+        <div class="row">
+          <button class="btn" onclick="maeLoginPrompt()">Accesso Maestro</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-mus" style="display:none">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div>Ente: <b id="lbl-ente"></b> • Profilo: <b id="lbl-me"></b></div>
+        <div class="row">
+          <button class="btn" onclick="showMusEvents()">Eventi</button>
+          <button class="btn" onclick="showMusProfile()">Profilo</button>
+        </div>
+      </div>
+    </div>
+    <div id="mus-events"></div>
+    <div id="mus-profile" style="display:none"></div>
+  </div>
+
+  <div id="view-mae" style="display:none">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div>Ente: <b id="lbl-ente-m"></b></div>
+        <div class="row">
+          <button class="btn" onclick="showMaeEvents()">Eventi</button>
+          <button class="btn" onclick="showMaeDash()">Dashboard</button>
+        </div>
+      </div>
+    </div>
+    <div id="mae-events"></div>
+    <div id="mae-dash" style="display:none"></div>
+    <div id="mae-pres" style="display:none"></div>
+    <div id="mae-list" style="display:none"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// ====== Stato & utilità
+var STORAGE_OK = true;
+var LS_KEY="band_ultrasafe_v9b";
+var state = {bands:{}};
+
+(function init(){
+  var s = document.getElementById('status');
+  var msgs = ["JavaScript attivo ✅"];
+  try{
+    if('localStorage' in window){
+      localStorage.setItem("__t","1");
+      localStorage.removeItem("__t");
+      var raw = localStorage.getItem(LS_KEY);
+      if(raw) state = JSON.parse(raw);
+      msgs.push("Archivio locale attivo ✅");
+    }else{
+      STORAGE_OK = false; msgs.push("Archivio locale non disponibile ❌");
+    }
+  }catch(e){
+    STORAGE_OK = false; msgs.push("Archivio locale bloccato ❌");
+  }
+  s.textContent = msgs.join(" · ");
+})();
+
+function save(){
+  if(!STORAGE_OK) return;
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){}
+}
+function bandData(code){ if(!state.bands[code]) state.bands[code]={name:"",maestroPin:"",members:[],events:[],rsvps:[]}; return state.bands[code]; }
+function bandExists(code){ return !!state.bands[code]; }
+var currentBand=null, meId=null, role=null;
+function setBand(code){ currentBand=code; save(); }
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function esc(s){ return String(s||""); }
+function genPresenceCode(){ return Math.random().toString(36).slice(2,8).toUpperCase(); }
+function isExpired(ev){ return !!(ev.presenceUntil && Date.now()>ev.presenceUntil); }
+function rsvpStatus(eventId, memberId){ var b=bandData(currentBand); for(var i=0;i<b.rsvps.length;i++){ var r=b.rsvps[i]; if(r.eventId===eventId && r.memberId===memberId) return r.status; } return "none"; }
+function setRSVP(eventId, memberId, status){
+  if(!memberId){ toast("Sessione scaduta: rientra come musicista."); return; }
+  var b=bandData(currentBand); for(var i=0;i<b.rsvps.length;i++){ var r=b.rsvps[i]; if(r.eventId===eventId && r.memberId===memberId){ r.status=status; r.ts=Date.now(); save(); return; } }
+  b.rsvps.push({id:uid(),eventId:eventId,memberId:memberId,status:status,ts:Date.now()}); save();
+}
+function mapsUrlFor(ev){
+  var link = (ev.mapsLink||"").trim();
+  if(link) return link;
+  var loc = (ev.location||"").trim();
+  if(!loc) return "";
+  return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(loc);
+}
+function ensureMae(){
+  if(role!=='mae' || !currentBand){ alert("Prima fai Accesso Maestro."); return false; }
+  return true;
+}
+function toast(msg){
+  var t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1500);
+}
+
+// ====== Navigazione
+function showHome(){ role=null; currentBand=null; meId=null;
+  document.getElementById('view-home').style.display='';
+  document.getElementById('view-mus').style.display='none';
+  document.getElementById('view-mae').style.display='none';
+}
+function doReset(){ if(confirm("Resetta tutti i dati locali?")){ state={bands:{}}; save(); showHome(); alert("Dati resettati"); }}
+
+// ====== Musicista
+function enrollPrompt(){
+  var code = prompt("CODICE ENTE (dato dal Maestro):"); if(!code) return;
+  if(!bandExists(code) || !bandData(code).maestroPin){ alert("Questo ente non esiste ancora. Prima il Maestro deve abilitarlo."); return; }
+  var user = prompt("Codice personale (sceglilo tu):"); if(!user) return;
+  var name = prompt("Nome e cognome:"); if(!name) return;
+  var instrument = prompt("Strumento (es. Tromba):"); if(!instrument) return;
+  var b = bandData(code);
+  for(var i=0;i<b.members.length;i++){ if((b.members[i].userCode||"").toLowerCase()===user.toLowerCase()){ alert("Codice personale già in uso."); return; } }
+  var m = {id:uid(),name:name,instrument:instrument,userCode:user,createdAt:Date.now()};
+  b.members.push(m); save(); meId=m.id; setBand(code); role='mus'; renderMus();
+}
+function musLoginPrompt(){
+  var code = prompt("CODICE ENTE:"); if(!code) return;
+  var user = prompt("Codice personale:"); if(!user) return;
+  if(!bandExists(code)){ alert("Ente non trovato."); return; }
+  var b=bandData(code), m=null;
+  for(var i=0;i<b.members.length;i++){ if((b.members[i].userCode||"").toLowerCase()===user.toLowerCase()){ m=b.members[i]; break; } }
+  if(!m){ alert("Codice personale non valido."); return; }
+  meId=m.id; setBand(code); role='mus'; renderMus();
+}
+function renderMus(){
+  document.getElementById('view-home').style.display='none';
+  document.getElementById('view-mae').style.display='none';
+  document.getElementById('view-mus').style.display='';
+  document.getElementById('lbl-ente').textContent = bandData(currentBand).name || currentBand;
+  document.getElementById('lbl-me').textContent = getMe().name;
+  showMusEvents();
+}
+function getMe(){ var b=bandData(currentBand); for(var i=0;i<b.members.length;i++){ if(b.members[i].id===meId) return b.members[i]; } return null; }
+function showMusEvents(){
+  if(!getMe()){ alert("Per vedere gli eventi devi entrare come musicista."); return; }
+  document.getElementById('mus-profile').style.display='none';
+  var b=bandData(currentBand), m=getMe();
+  var up = b.events.slice();
+  var html = '<div class="card"><h3 style="margin-top:0">Manifestazioni</h3>';
+  if(!up.length) html += '<div class="muted">Ancora nessun evento.</div>';
+  up.forEach(function(ev){
+    var status = rsvpStatus(ev.id, m.id);
+    var sPill = status==="yes" ? ' <span class="pill">Confermato ✓</span>' : (status==="no" ? ' <span class="pill">Assente ✗</span>' : '');
+    var murl = mapsUrlFor(ev);
+    var mapsLink = murl ? ' • <a class="link" href="'+murl+'" target="_blank" rel="noopener">Google Maps</a>' : '';
+    html += '<div class="card"><div class="title">'+esc(ev.title)+'</div>'
+          + '<div class="muted">'+(ev.date||'Data TBA')+(ev.location? ' • '+esc(ev.location):'')+ mapsLink +'</div>'
+          + (ev.meetTime? '<div class="pill">Ritrovo: '+esc(ev.meetTime)+'</div>':'')
+          + (ev.dressCode? ' <span class="pill">Divisa: '+esc(ev.dressCode)+'</span>':'')
+          + (ev.note? '<div class="muted" style="margin-top:6px">'+esc(ev.note)+'</div>':'')
+          + '<div class="row" style="margin-top:8px">'
+          +   '<button class="btn green" onclick="musSet(\''+ev.id+'\',\'yes\')">Ci sono</button>'
+          +   '<button class="btn red" onclick="musSet(\''+ev.id+'\',\'no\')">Non posso</button>'
+          +   '<button class="btn" onclick="musSign(\''+ev.id+'\')">Firma presenza</button>'
+          +   sPill
+          + '</div></div>';
+  });
+  html += '</div>';
+  document.getElementById('mus-events').innerHTML = html;
+  document.getElementById('mus-events').style.display='';
+}
+function showMusProfile(){
+  if(!getMe()){ alert("Per vedere il profilo devi entrare come musicista."); return; }
+  document.getElementById('mus-events').style.display='none';
+  var m = getMe();
+  var html = '<div class="card"><h3 style="margin-top:0">Il mio profilo</h3>'
+    + '<div class="field">Nome e cognome<input id="mp-name" value="'+esc(m.name||'')+'"></div>'
+    + '<div class="field">Strumento<input id="mp-ins" value="'+esc(m.instrument||'')+'" placeholder="Es. Tromba"></div>'
+    + '<div class="field">Codice personale<input id="mp-user" value="'+esc(m.userCode||'')+'"></div>'
+    + '<div class="row"><button class="btn primary" onclick="musSaveProfile()">Salva</button>'
+    + '<button class="btn" onclick="showMusEvents()">Torna agli eventi</button></div>'
+    + '</div>';
+  var cont = document.getElementById('mus-profile');
+  cont.innerHTML = html;
+  cont.style.display='';
+}
+function musSaveProfile(){
+  var b=bandData(currentBand), m=getMe();
+  var name=(document.getElementById('mp-name').value||'').trim();
+  var ins=(document.getElementById('mp-ins').value||'').trim();
+  var uc=(document.getElementById('mp-user').value||'').trim();
+  if(!name||!uc){ alert("Nome e Codice personale obbligatori."); return; }
+  for(var i=0;i<b.members.length;i++){ if(b.members[i].id!==m.id && (b.members[i].userCode||"").toLowerCase()===uc.toLowerCase()){ alert("Codice personale già in uso."); return; } }
+  m.name=name; m.instrument=ins; m.userCode=uc; save(); toast("Profilo aggiornato."); renderMus();
+}
+function musSet(eid, s){
+  if(!currentBand || !meId || !getMe()){ alert("Per dare la disponibilità devi entrare come musicista."); return; }
+  setRSVP(eid, meId, s);
+  toast(s==='yes' ? "Disponibilità registrata" : "Assenza registrata");
+  try{ showMusEvents(); }catch(e){}
+  try{ if(document.getElementById('view-mae').style.display!=='none') showMaeDash(); }catch(e){}
+}
+function musSign(eid){
+  if(!currentBand || !meId || !getMe()){ alert("Per firmare devi entrare come musicista."); return; }
+  var b=bandData(currentBand); var ev=b.events.find(function(x){return x.id===eid}); if(!ev){ alert("Evento non trovato."); return; }
+  if(isExpired(ev)){ alert("Codice scaduto."); return; }
+  var code = prompt('Inserisci codice presenza per "'+ev.title+'"');
+  if(!code) return;
+  if(String(code).trim().toUpperCase()===String(ev.presenceCode||"").toUpperCase()){
+    setRSVP(eid, meId, "yes"); toast("Presenza registrata!");
+    try{ showMusEvents(); }catch(e){} try{ if(document.getElementById('view-mae').style.display!=='none') showMaeDash(); }catch(e){}
+  }else{ alert("Codice errato."); }
+}
+
+// ====== Maestro
+function maeLoginPrompt(){
+  var code = prompt("CODICE ENTE (crealo se non esiste):"); if(!code) return;
+  var pin = prompt("PIN maestro:"); if(!pin) return;
+  var b=bandData(code);
+  if(b.maestroPin && b.maestroPin!==pin){ alert("PIN errato"); return; }
+  if(!b.name){ var nm = prompt("Nome ente:"); if(!nm) return; b.name = nm.trim(); }
+  b.maestroPin = pin; save(); setBand(code); role='mae'; renderMae();
+}
+function renderMae(){
+  document.getElementById('view-home').style.display='none';
+  document.getElementById('view-mus').style.display='none';
+  document.getElementById('view-mae').style.display='';
+  document.getElementById('lbl-ente-m').textContent = bandData(currentBand).name || currentBand;
+  showMaeEvents();
+}
+function showMaeEvents(){
+  document.getElementById('mae-dash').style.display='none';
+  document.getElementById('mae-pres').style.display='none';
+  document.getElementById('mae-list').style.display='none';
+  var b=bandData(currentBand);
+  var html = '<div class="card"><h3 style="margin-top:0">Crea nuova manifestazione</h3>'
+    + '<div class="field">Titolo<input id="ev-title" placeholder="Sfilata di Primavera"></div>'
+    + '<div class="row"><label class="field" style="min-width:180px">Data<input id="ev-date" placeholder="YYYY-MM-DD"></label>'
+    + '<label class="field" style="min-width:180px">Ritrovo (HH:MM)<input id="ev-time" placeholder="09:00"></label></div>'
+    + '<div class="row"><label class="field" style="min-width:240px">Luogo<input id="ev-loc" placeholder="Piazza Garibaldi"></label>'
+    + '<label class="field" style="min-width:240px">Link Google Maps<input id="ev-map" placeholder="https://maps.app.goo.gl/..."></label>'
+    + '<button class="btn" onclick="pasteMap()">Incolla link</button>'
+    + '<button class="btn" onclick="openMaps()">Apri Maps</button></div>'
+    + '<div class="field">Divisa<input id="ev-dress" placeholder="Divisa estiva"></div>'
+    + '<div class="field">Note<textarea id="ev-note" rows="2" placeholder="Indicazioni…"></textarea></div>'
+    + '<div class="row"><button class="btn primary" onclick="createEvent()">Crea evento</button>'
+    + '<button class="btn" onclick="createEventWizard()">Crea (wizard)</button></div></div>';
+  html += '<div class="card"><h3 style="margin-top:0">Eventi</h3>';
+  if(!b.events.length) html += '<div class="muted">Ancora nessun evento.</div>';
+  b.events.forEach(function(ev){
+    var murl = mapsUrlFor(ev);
+    var mapsLink = murl ? ' • <a class="link" href="'+murl+'" target="_blank" rel="noopener">Google Maps</a>' : '';
+    html += '<div class="card"><div class="title">'+esc(ev.title)+'</div>'
+      + '<div class="muted">'+(ev.date||'Data TBA')+(ev.location? ' • '+esc(ev.location):'')+ mapsLink +'</div>'
+      + '<div class="row" style="margin-top:8px">'
+      + '<button class="btn" onclick="openPresence(\''+ev.id+'\')">Presenze</button>'
+      + '<button class="btn" onclick="showRoster(\''+ev.id+'\',\'all\')">Elenco disponibilità</button>'
+      + '<button class="btn" onclick="deleteEvent(\''+ev.id+'\')">Elimina</button>'
+      + '</div></div>';
+  });
+  html += '</div>';
+  document.getElementById('mae-events').innerHTML = html;
+  document.getElementById('mae-events').style.display='';
+}
+function openMaps(){
+  if(!ensureMae()) return;
+  var map = ((document.getElementById('ev-map')||{}).value||"").trim();
+  var loc = ((document.getElementById('ev-loc')||{}).value||"").trim();
+  var url = map || (loc ? "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(loc) : "");
+  if(!url){ alert("Inserisci un Luogo o un link Maps, poi riprova."); return; }
+  var w = window.open(url, "_blank"); if(!w){ window.location.href = url; }
+}
+function pasteMap(){
+  if(navigator.clipboard && navigator.clipboard.readText){
+    navigator.clipboard.readText().then(function(txt){
+      if(txt){ document.getElementById('ev-map').value = txt.trim(); alert("Link incollato!"); }
+      else { promptPaste(); }
+    }).catch(function(){ promptPaste(); });
+  }else{ promptPaste(); }
+  function promptPaste(){ var txt = prompt("Incolla qui il link di Google Maps:",""); if(txt){ document.getElementById('ev-map').value = txt.trim(); } }
+}
+function createEvent(){
+  if(!ensureMae()) return;
+  try{
+    var b=bandData(currentBand);
+    function gv(id){ var el=document.getElementById(id); return el? String(el.value||"").trim() : ""; }
+    var title=gv('ev-title'); if(!title){ alert("Titolo obbligatorio"); return; }
+    var ev = { id:uid(),
+               title:title,
+               date:gv('ev-date'),
+               meetTime:gv('ev-time'),
+               location:gv('ev-loc'),
+               mapsLink:gv('ev-map'),
+               dressCode:gv('ev-dress'),
+               note:gv('ev-note'),
+               presenceCode: genPresenceCode(),
+               presenceUntil:0,
+               createdAt:Date.now() };
+    b.events.unshift(ev); save(); toast("Evento creato!"); showMaeEvents();
+  }catch(e){
+    alert("Errore creazione evento: "+e+"\nApro il Wizard.");
+    createEventWizard();
+  }
+}
+function createEventWizard(){
+  if(!ensureMae()) return;
+  var b=bandData(currentBand);
+  var title = prompt("Titolo evento:",""); if(!title){ alert("Titolo obbligatorio."); return; }
+  var date = prompt("Data (YYYY-MM-DD):","");
+  var meet = prompt("Ritrovo (HH:MM):","");
+  var loc = prompt("Luogo (es. Piazza Garibaldi):","");
+  var map = prompt("Link Google Maps (incolla se lo hai):","");
+  var dress = prompt("Divisa (es. Estiva):","");
+  var note = prompt("Note:","");
+  var ev = { id:uid(), title:title.trim(), date:(date||""), meetTime:(meet||""), location:(loc||"").trim(),
+             mapsLink:(map||"").trim(), dressCode:(dress||"").trim(), note:(note||""),
+             presenceCode: genPresenceCode(), presenceUntil:0, createdAt:Date.now() };
+  b.events.unshift(ev); save(); toast("Evento creato (wizard)!"); showMaeEvents();
+}
+function deleteEvent(eid){
+  if(!confirm("Eliminare l'evento?")) return;
+  var b=bandData(currentBand);
+  b.events = b.events.filter(function(e){return e.id!==eid;});
+  b.rsvps = b.rsvps.filter(function(r){return r.eventId!==eid;});
+  save(); showMaeEvents(); showMaeDash();
+}
+function openPresence(eid){
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev){ alert("Evento non trovato"); return; }
+  document.getElementById('mae-events').style.display='none';
+  document.getElementById('mae-dash').style.display='none';
+  document.getElementById('mae-list').style.display='none';
+  var payload = "ENT|"+currentBand+"|"+ev.id+"|"+(ev.presenceCode||"");
+  var urlQR = "https://chart.googleapis.com/chart?chs=220x220&cht=qr&chl=" + encodeURIComponent(payload);
+  var murl = mapsUrlFor(ev);
+  var mline = murl ? '<div style="margin:6px 0"><a class="link" href="'+murl+'" target="_blank" rel="noopener">Apri Google Maps</a></div>' : '';
+  var statusTxt = ev.presenceUntil ? (Date.now()>ev.presenceUntil ? "Scaduto" : "Attivo") : "Senza scadenza";
+  var html = '<div class="card"><h3 style="margin-top:0">Presenze – '+esc(ev.title)+'</h3>'
+    + mline
+    + '<div class="pill">Stato codice: '+statusTxt+'</div>'
+    + '<div class="field">CODICE presenza<input id="pr-code" readonly value="'+esc(ev.presenceCode||"")+'"></div>'
+    + '<div class="row"><button class="btn" onclick="copyCode(\''+ev.id+'\')">Copia codice</button>'
+    + '<button class="btn" onclick="copyQrLink(\''+ev.id+'\')">Copia link QR</button>'
+    + '<button class="btn" onclick="regenCode(\''+ev.id+'\')">Rigenera codice</button>'
+    + '<a class="btn" href="'+urlQR+'" target="_blank" rel="noopener">Mostra QR</a>'
+    + '<button class="btn" onclick="showRoster(\''+ev.id+'\',\'all\')">Elenco disponibilità</button>'
+    + '</div>'
+    + '<div class="card" style="margin-top:10px"><div class="title" style="font-size:15px">Timer (opzionale)</div>'
+    + '<div class="row" style="margin-top:6px">'
+    + '<label class="field" style="min-width:140px">Minuti<input id="pr-min" type="number" min="1" value="10"></label>'
+    + '<button class="btn" onclick="setTimer(\''+ev.id+'\', document.getElementById(\'pr-min\').value)">Attiva</button>'
+    + '<button class="btn" onclick="addTime(\''+ev.id+'\',5)">+5 min</button>'
+    + '<button class="btn" onclick="setTimer(\''+ev.id+'\',10)">10 min</button>'
+    + '<button class="btn" onclick="setTimer(\''+ev.id+'\',30)">30 min</button>'
+    + '<button class="btn" onclick="setTimer(\''+ev.id+'\',60)">60 min</button>'
+    + '<button class="btn" onclick="stopTimer(\''+ev.id+'\')">Non scade</button>'
+    + '<span id="pr-rem" class="pill" style="display:none"></span></div></div>'
+    + '<div class="row" style="margin-top:10px"><button class="btn" onclick="showMaeEvents()">Torna agli eventi</button></div></div>';
+  document.getElementById('mae-pres').innerHTML = html;
+  document.getElementById('mae-pres').style.display='';
+  updatePresenceView(eid);
+}
+function copyCode(eid){
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return;
+  var v=ev.presenceCode||"";
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(v).then(function(){ toast("Codice copiato"); }); }
+  else { alert("Codice: "+v); }
+}
+function copyQrLink(eid){
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return;
+  var payload = "ENT|"+currentBand+"|"+ev.id+"|"+(ev.presenceCode||"");
+  var urlQR = "https://chart.googleapis.com/chart?chs=220x220&cht=qr&chl=" + encodeURIComponent(payload);
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(urlQR).then(function(){ toast("Link QR copiato"); }); }
+  else { alert("Link QR: "+urlQR); }
+}
+function regenCode(eid){ var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return; ev.presenceCode=genPresenceCode(); save(); openPresence(eid); }
+function setTimer(eid, mins){
+  mins = parseInt(mins,10)||0; if(mins<=0){ alert("Minuti non validi"); return; }
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return;
+  ev.presenceUntil = Date.now()+mins*60000; save(); updatePresenceView(eid);
+}
+function addTime(eid, mins){
+  mins = parseInt(mins,10)||0; if(mins<=0) return;
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return;
+  var base = ev.presenceUntil && ev.presenceUntil>Date.now() ? ev.presenceUntil : Date.now();
+  ev.presenceUntil = base + mins*60000; save(); updatePresenceView(eid);
+}
+function stopTimer(eid){ var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return; ev.presenceUntil=0; save(); updatePresenceView(eid); }
+var _tickers={};
+function updatePresenceView(eid){
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev) return;
+  var rem=document.getElementById('pr-rem');
+  if(_tickers[eid]){ clearInterval(_tickers[eid]); _tickers[eid]=null; }
+  function paint(){
+    if(!rem) return;
+    var statusTxt = ev.presenceUntil ? (Date.now()>ev.presenceUntil ? "Scaduto" : "Attivo") : "Senza scadenza";
+    var card = document.getElementById('mae-pres');
+    if(card){
+      var pills = card.getElementsByClassName('pill');
+      if(pills && pills.length>0){ pills[0].textContent = "Stato codice: "+statusTxt; }
+    }
+    if(ev.presenceUntil){
+      rem.style.display='';
+      var left=Math.max(0, ev.presenceUntil-Date.now());
+      var mm=Math.floor(left/60000), ss=Math.floor((left%60000)/1000);
+      rem.textContent = (Date.now()>ev.presenceUntil) ? "Scaduto" : ("Tempo residuo: "+String(mm).padStart(2,'0')+":"+String(ss).padStart(2,'0'));
+    }else{ rem.style.display='none'; }
+  }
+  paint();
+  if(ev.presenceUntil){ _tickers[eid]=setInterval(paint,1000); }
+}
+
+// ====== Elenco & Dashboard (immutati)
+function showRoster(eid, filter){
+  var b=bandData(currentBand), ev=b.events.find(function(x){return x.id===eid}); if(!ev){ alert("Evento non trovato"); return; }
+  document.getElementById('mae-events').style.display='none';
+  document.getElementById('mae-pres').style.display='none';
+  document.getElementById('mae-dash').style.display='none';
+  var byStatus = {yes:[], no:[], none:[]};
+  var statusByMember = {};
+  for(var i=0;i<b.members.length;i++){ statusByMember[b.members[i].id] = 'none'; }
+  for(var j=0;j<b.rsvps.length;j++){ var r=b.rsvps[j]; if(r.eventId===eid){ statusByMember[r.memberId]=r.status; } }
+  for(var k=0;k<b.members.length;k++){
+    var m=b.members[k]; var st=statusByMember[m.id]||'none';
+    byStatus[st].push(m);
+  }
+  var counts = {yes:byStatus.yes.length, no:byStatus.no.length, none:byStatus.none.length, total:b.members.length};
+  var which = filter||'all';
+  function fmt(m, st){ var sym = st==='yes'?'✓':(st==='no'?'✗':'—'); return '<div class="member"><span>'+esc(m.name)+'</span><span>'+esc(m.instrument)+' '+sym+'</span></div>'; }
+  function renderList(list, st){
+    if(!list.length) return '<div class="muted">Nessuno</div>';
+    var groups={}, i;
+    for(i=0;i<list.length;i++){ var g=(list[i].instrument||'').trim()||'—'; if(!groups[g]) groups[g]=[]; groups[g].push(list[i]); }
+    var html='';
+    Object.keys(groups).sort().forEach(function(g){
+      html += '<div class="group"><div class="title">'+esc(g)+'</div>';
+      groups[g].sort(function(a,b){ return a.name.localeCompare(b.name); }).forEach(function(m){ html += fmt(m, st); });
+      html += '</div>';
+    });
+    return html;
+  }
+  var listHtml = (which==='yes')?renderList(byStatus.yes,'yes')
+                :(which==='no')?renderList(byStatus.no,'no')
+                :(which==='none')?renderList(byStatus.none,'none')
+                : (renderList(byStatus.yes,'yes')+renderList(byStatus.no,'no')+renderList(byStatus.none,'none'));
+  var murl = mapsUrlFor(ev);
+  var mapsLink = murl ? '<a class="link" href="'+murl+'" target="_blank" rel="noopener">Google Maps</a>' : '';
+  var html = '<div class="card"><h3 style="margin-top:0">Elenco disponibilità – '+esc(ev.title)+'</h3>'
+    + '<div class="muted">'+(ev.date||'Data TBA')+(ev.location? ' • '+esc(ev.location):'')+(mapsLink? ' • '+mapsLink:'')+'</div>'
+    + '<div class="row" style="margin-top:8px">'
+    + '<span class="pill">✓ '+counts.yes+'</span><span class="pill">✗ '+counts.no+'</span><span class="pill">— '+counts.none+'</span><span class="pill">Tot '+counts.total+'</span>'
+    + '</div>'
+    + '<div class="row" style="margin-top:8px">'
+    + '<button class="btn" onclick="showRoster(\''+eid+'\',\'all\')">Tutti</button>'
+    + '<button class="btn" onclick="showRoster(\''+eid+'\',\'yes\')">Solo ✓</button>'
+    + '<button class="btn" onclick="showRoster(\''+eid+'\',\'no\')">Solo ✗</button>'
+    + '<button class="btn" onclick="showRoster(\''+eid+'\',\'none\')">Non risposto</button>'
+    + '<button class="btn" onclick="openPresence(\''+eid+'\')">Presenze</button>'
+    + '<button class="btn" onclick="showMaeEvents()">Torna agli eventi</button>'
+    + '</div>'
+    + '<div style="margin-top:8px">'+listHtml+'</div></div>';
+  document.getElementById('mae-list').innerHTML = html;
+  document.getElementById('mae-list').style.display='';
+}
+
+function showMaeDash(){
+  document.getElementById('mae-events').style.display='none';
+  document.getElementById('mae-pres').style.display='none';
+  document.getElementById('mae-list').style.display='none';
+  var b=bandData(currentBand);
+  var html = '<div class="card"><h3 style="margin-top:0">Dashboard presenze</h3>';
+  b.events.forEach(function(ev){
+    var byMember={}, i;
+    for(i=0;i<b.rsvps.length;i++){ var r=b.rsvps[i]; if(r.eventId===ev.id) byMember[r.memberId]=r.status; }
+    var groups={}, m;
+    for(i=0;i<b.members.length;i++){ m=b.members[i]; if(!groups[m.instrument]) groups[m.instrument]={yes:0,total:0}; groups[m.instrument].total++; if(byMember[m.id]==='yes') groups[m.instrument].yes++; }
+    var overall=0, rows=''; Object.keys(groups).sort().forEach(function(ins){ rows+='<tr><td>'+esc(ins)+'</td><td style="text-align:right">'+groups[ins].yes+'</td><td style="text-align:right">'+groups[ins].total+'</td></tr>'; overall+=groups[ins].yes; });
+    var murl = mapsUrlFor(ev);
+    var mapsLink = murl ? ' • <a class="link" href="'+murl+'" target="_blank" rel="noopener">Google Maps</a>' : '';
+    html += '<div class="card"><div class="title">'+esc(ev.title)+'</div>'
+      + '<div class="muted">'+(ev.date||'Data TBA')+(ev.location? ' • '+esc(ev.location):'')+ mapsLink +'</div>'
+      + '<div class="row" style="margin-top:6px"><span class="pill">Disponibili: '+overall+'</span><span class="pill">Totale: '+b.members.length+'</span> <button class="btn" onclick="openPresence(\''+ev.id+'\')">Presenze</button> <button class="btn" onclick="showRoster(\''+ev.id+'\',\'all\')">Elenco</button></div>'
+      + '<div class="card" style="padding:0;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:14px">'
+      + '<thead><tr style="background:#f3f4f6"><th style="text-align:left;padding:8px;border-bottom:1px solid var(--border)">Strumento</th><th style="text-align:right;padding:8px;border-bottom:1px solid var(--border)">Disponibili</th><th style="text-align:right;padding:8px;border-bottom:1px solid var(--border)">Totale</th></tr></thead>'
+      + '<tbody>'+rows+'</tbody></table></div></div>';
+  });
+  if(!b.events.length) html += '<div class="muted">Ancora nessun evento.</div>';
+  html += '</div>';
+  document.getElementById('mae-dash').innerHTML = html;
+  document.getElementById('mae-dash').style.display='';
+}
+
+// Start
+showHome();
+</script>
+</body>
+</html>
